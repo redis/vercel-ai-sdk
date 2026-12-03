@@ -361,7 +361,7 @@ describe('RedisAgentMemory toolset', () => {
     const ids = http.requests[0]!.body.memories.map((record: { memoryId: string }) => record.memoryId);
     expect(new Set(ids).size).toBe(2);
     expect(result).toEqual({
-      memoryIds: ids,
+      memoryIds: [ids[0], null],
       created: [ids[0]],
       errors: [{ memoryId: ids[1], type: '/errors/bad-request', title: 'Unknown custom type', status: 400 }],
     });

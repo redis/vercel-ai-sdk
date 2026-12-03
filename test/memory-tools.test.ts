@@ -122,11 +122,13 @@ describe('failure guidance', () => {
     });
   });
 
-  it('does not suggest a rejected write may have partially succeeded', async () => {
-    transport({ status: 412, body: {} });
+  it.each([400, 412])('says nothing was written when a write is rejected with HTTP %i', async status => {
+    transport({ status, body: {} });
     await expect(run(tools(), 'update_memory', {
       memoryId: 'memory-1', changes: { text: 'x' }, expectedRevision: 'rev-1',
-    })).rejects.toMatchObject({ message: expect.not.stringMatching(/partially succeeded/i) });
+    })).rejects.toMatchObject({
+      code: `IRIS_HTTP_${status}`, message: expect.stringMatching(/nothing was written/i),
+    });
   });
 });
 
