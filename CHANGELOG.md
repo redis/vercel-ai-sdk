@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* **Breaking:** `create_memories` without an `idempotencyKey` now holds `null` in `memoryIds` for each record the service rejected, as the keyed form already did. Before, it listed the ID of every record, so a rejected record looked created. Iris 1.1 rejects records more often, because stores with exclusions enabled now screen direct memory writes.
+* An HTTP 400 now says that nothing was written and that the input must change before a retry. Before, it said the write may have partially succeeded.
+
 ## 0.4.0
 
 * **Breaking:** Requires Node.js 22.12 or newer, the first 22.x release that loads ESM through `require()`.
