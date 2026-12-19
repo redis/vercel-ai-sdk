@@ -1,0 +1,247 @@
+[
+  {
+    "name": "Remove a private region between words",
+    "input": "before<private>secret</private>after",
+    "expected": "beforeafter"
+  },
+  {
+    "name": "Remove nested mixed-case private tags across lines",
+    "input": "a<PRIVATE>one\n<private>two</private>three</PRIVATE>b",
+    "expected": "ab"
+  },
+  {
+    "name": "Remove escaped private tags",
+    "input": "a&lt;PrIvAtE&gt;hidden&lt;/private&gt;b",
+    "expected": "ab"
+  },
+  {
+    "name": "Hide the remainder after an unclosed private tag",
+    "input": "a<private>hidden forever",
+    "expected": "a"
+  },
+  {
+    "name": "Remove multiple private regions",
+    "input": "a<private>x</private>b<private>y</private>c",
+    "expected": "abc"
+  },
+  {
+    "name": "Handle escaped opening and literal closing tags",
+    "input": "a&lt;private&gt;x</private>b",
+    "expected": "ab"
+  },
+  {
+    "name": "Remove an entirely private unfinished message",
+    "input": "<private>everything",
+    "expected": ""
+  },
+  {
+    "name": "Mask an AWS secret access key assignment",
+    "input": "AWS_SECRET_ACCESS_KEY=demo123",
+    "expected": "AWS_SECRET_ACCESS_KEY=[REDACTED]"
+  },
+  {
+    "name": "Mask a password assignment",
+    "input": "password=hunter2",
+    "expected": "password=[REDACTED]"
+  },
+  {
+    "name": "Mask multiple prefixed environment variables",
+    "input": "REDIS_PASSWORD=abc OPENAI_API_KEY=def",
+    "expected": "REDIS_PASSWORD=[REDACTED] OPENAI_API_KEY=[REDACTED]"
+  },
+  {
+    "name": "Mask an unterminated JSON password",
+    "input": "{\"password\":\"truncated",
+    "expected": "{\"password\":\"[REDACTED]"
+  },
+  {
+    "name": "Mask an unterminated single-quoted secret",
+    "input": "secret='truncated",
+    "expected": "secret='[REDACTED]"
+  },
+  {
+    "name": "Mask multiple JSON fields",
+    "input": "{\"api_key\":\"abc\", \"token\": \"def\"}",
+    "expected": "{\"api_key\":\"[REDACTED]\", \"token\": \"[REDACTED]\"}"
+  },
+  {
+    "name": "Keep spaces and quotes around a client secret",
+    "input": "client-secret = 'has spaces'",
+    "expected": "client-secret = '[REDACTED]'"
+  },
+  {
+    "name": "Handle an escaped quote in a JSON password",
+    "input": "{\"password\":\"escaped\\\"secret\"}",
+    "expected": "{\"password\":\"[REDACTED]\"}"
+  },
+  {
+    "name": "Mask a bearer token",
+    "input": "Bearer abc123",
+    "expected": "Bearer [REDACTED]"
+  },
+  {
+    "name": "Mask HTTP Basic credentials",
+    "input": "Authorization: Basic dXNlcjpwYXNz==",
+    "expected": "Authorization: Basic [REDACTED]"
+  },
+  {
+    "name": "Mask Redis URI credentials",
+    "input": "redis://alice:pass@localhost:6379/0",
+    "expected": "redis://[REDACTED]@localhost:6379/0"
+  },
+  {
+    "name": "Mask credentials in multiple URLs",
+    "input": "rediss://:pass@host and https://user:pass@host/path",
+    "expected": "rediss://[REDACTED]@host and https://[REDACTED]@host/path"
+  },
+  {
+    "name": "Keep unrelated query parameters",
+    "input": "token=secret&other=keep",
+    "expected": "token=[REDACTED]&other=keep"
+  },
+  {
+    "name": "Mask a synthetic OpenAI credential",
+    "input": "before sk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic OpenAI project credential",
+    "input": "before sk-proj-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic Anthropic credential",
+    "input": "before sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic GitHub classic credential",
+    "input": "before ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic GitHub fine-grained credential",
+    "input": "before github_pat_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic Slack bot credential",
+    "input": "before xoxb-111111111111111111111111 after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic Stripe secret credential",
+    "input": "before sk_live_dummyvalue12 after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic Stripe restricted credential",
+    "input": "before rk_test_dummyvalue12 after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic AWS access credential",
+    "input": "before AKIAAAAAAAAAAAAAAAAA after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic AWS temporary access credential",
+    "input": "before ASIAAAAAAAAAAAAAAAAA after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic Google API credential",
+    "input": "before AIzaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a synthetic JWT credential",
+    "input": "before eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature after",
+    "expected": "before [REDACTED] after"
+  },
+  {
+    "name": "Mask a complete PEM private key",
+    "input": "a-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----b",
+    "expected": "a[REDACTED]b"
+  },
+  {
+    "name": "Mask an unfinished RSA private key",
+    "input": "a-----BEGIN RSA PRIVATE KEY-----\nsecret",
+    "expected": "a[REDACTED]"
+  },
+  {
+    "name": "Preserve a certificate followed by an unfinished private key",
+    "input": "-----BEGIN CERTIFICATE-----\na\n-----END CERTIFICATE----- next -----BEGIN PRIVATE KEY-----\nb",
+    "expected": "-----BEGIN CERTIFICATE-----\na\n-----END CERTIFICATE----- next [REDACTED]"
+  },
+  {
+    "name": "Preserve basic authentication discussion and a public URL",
+    "input": "I prefer tea. Use https://example.com/a?color=green. My keyboard is basic. I prefer basic authentication and basic tools.",
+    "expected": "I prefer tea. Use https://example.com/a?color=green. My keyboard is basic. I prefer basic authentication and basic tools."
+  },
+  {
+    "name": "Mask several kinds of credentials together",
+    "input": "password=abc Bearer abc redis://user:pass@host",
+    "expected": "password=[REDACTED] Bearer [REDACTED] redis://[REDACTED]@host"
+  },
+  {
+    "name": "Preserve already masked values",
+    "input": "password=[REDACTED] Bearer [REDACTED] redis://[REDACTED]@host",
+    "expected": "password=[REDACTED] Bearer [REDACTED] redis://[REDACTED]@host"
+  },
+  {
+    "name": "Preserve emoji and combining marks around private text",
+    "input": "🍵 Café <private>סודי</private>東京",
+    "expected": "🍵 Café 東京"
+  },
+  {
+    "name": "Mask a quoted Unicode password in right-to-left text",
+    "input": "סיסמה password=\"雪 🔒\" סוף",
+    "expected": "סיסמה password=\"[REDACTED]\" סוף"
+  },
+  {
+    "name": "Preserve multilingual preferences",
+    "input": "אני אוהב תה 🍵 — 茶が好きです",
+    "expected": "אני אוהב תה 🍵 — 茶が好きです"
+  },
+  {
+    "name": "Mask a token next to non-Latin characters",
+    "input": "密钥：ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa。",
+    "expected": "密钥：[REDACTED]。"
+  },
+  {
+    "name": "Hide an incomplete nested private region",
+    "input": "public<private>one<private>two</private>three",
+    "expected": "public"
+  },
+  {
+    "name": "Preserve an unmatched closing tag",
+    "input": "text</private> after",
+    "expected": "text</private> after"
+  },
+  {
+    "name": "Preserve a similar tag name",
+    "input": "<privateer>public</privateer>",
+    "expected": "<privateer>public</privateer>"
+  },
+  {
+    "name": "Preserve short key prefixes in documentation",
+    "input": "Use sk-proj- or ghp_example as a placeholder.",
+    "expected": "Use sk-proj- or ghp_example as a placeholder."
+  },
+  {
+    "name": "Preserve a public Redis URL and an email",
+    "input": "redis://localhost:6379/0 for alex@example.org",
+    "expected": "redis://localhost:6379/0 for alex@example.org"
+  },
+  {
+    "name": "Preserve field names with unrelated suffixes",
+    "input": "tokenCount=120 password_hint=blue api_key_name=dev",
+    "expected": "tokenCount=120 password_hint=blue api_key_name=dev"
+  },
+  {
+    "name": "Preserve empty input",
+    "input": "",
+    "expected": ""
+  }
+]

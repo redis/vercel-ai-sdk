@@ -1,3 +1,4 @@
+import { redactContent } from './memory-text.js';
 import type { ModelMessage } from 'ai';
 import type { z } from 'zod';
 import { RedisAgentMemoryToolError, sanitizeMemoryError } from './errors.js';
@@ -79,6 +80,7 @@ export function createSessionEventHook<Role extends SessionRole>(
   scope: { readonly userId?: string; readonly sessionId?: string },
   write: (event: SessionEventInput) => Promise<unknown>,
   options: SessionEventHookOptions<Role>,
+  redactEnabled: boolean,
 ): SessionEventHook<Role> {
   if (!scope.userId || !scope.sessionId) {
     throw new RedisAgentMemoryToolError('INVALID_SCOPE', 'createSessionEventHook requires scope.userId and scope.sessionId.');
@@ -100,6 +102,10 @@ export function createSessionEventHook<Role extends SessionRole>(
     let input: SessionEventInput | undefined;
     try {
       input = extractEvent(event, role, actorId);
+      if (input && redactEnabled) {
+        input.content = redactContent(input.content);
+        if (!input.content.length) return;
+      }
     } catch (error) {
       const safeError = error instanceof RedisAgentMemoryToolError ? error
         : new RedisAgentMemoryToolError('INVALID_SESSION_EVENT_INPUT', `Session recording requires valid ${role} text. Each text part must be non-empty and at most 50,000 characters.`);

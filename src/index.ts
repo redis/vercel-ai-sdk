@@ -1,3 +1,5 @@
+import { redact } from './redact.js';
+import { isSensitive, redactContent, safeSlice, sensitiveData, sensitiveWrite } from './memory-text.js';
 import type { AgentMemory } from '@redis-iris/agent-memory';
 import type { LongTermMemoryFilter } from '@redis-iris/agent-memory/models';
 import { tool, type ToolSet } from 'ai';
@@ -37,6 +39,8 @@ export type {
 } from './session-event-hook.js';
 export type { RedisAgentMemoryScope } from './scoped-memory.js';
 interface RedisAgentMemoryToolOptions {
+  /** Filter credentials and private text before memory requests. Defaults to true. */
+  redact?: boolean;
   /** Expose deletion tools. Defaults to false. */
   allowDeletes?: boolean;
   /** Expose namespace administration and store-wide routing tools. Defaults to false. */
@@ -93,6 +97,7 @@ function buildTools(
   scope: Readonly<RedisAgentMemoryScope>,
   options: Readonly<RedisAgentMemoryToolOptions>,
 ): RedisAgentMemoryTools {
+  const redactEnabled = options.redact !== false;
   const deletes = options.allowDeletes ?? false;
   const scoped = createScopedMemory(client, scope);
   const {
@@ -106,6 +111,12 @@ function buildTools(
   const append = (input: z.infer<typeof s.event>, signal?: AbortSignal, start = false) => (
     scoped.appendSessionEvent(input, { signal, start })
   );
+  const recordEvent = async (input: z.infer<typeof s.event>, signal?: AbortSignal, start = false) => {
+    if (!redactEnabled) return append(input, signal, start);
+    const content = redactContent(input.content);
+    if (!content.length || sensitiveData(input.metadata)) return sensitiveWrite;
+    return append({ ...input, content }, signal, start);
+  };
   const sessionInput = z.object({ sessionId: s.sessionId.optional() });
   const eventInput = sessionInput.extend({ eventId: s.id });
   const tools: ToolSet = {
@@ -124,11 +135,11 @@ function buildTools(
         createdAt: s.timestamp.optional().describe('ISO 8601 timestamp; defaults to the current time. Required with idempotencyKey, so a retry sends the identical request.'),
         idempotencyKey: s.sessionIdempotencyKey.optional(), ...s.placement,
       }),
-      execute: (input, { abortSignal }) => append({ ...input, role: 'USER', content: [{ text: input.text }] }, abortSignal, true),
+      execute: ({ text, ...input }, { abortSignal }) => recordEvent({ ...input, role: 'USER', content: [{ text }] }, abortSignal, true),
     }),
     add_session_event: tool({
       description: 'Append a USER, ASSISTANT, or SYSTEM event. Reuse the conversation’s sessionId. actorId is the author. Do not duplicate application logging. The store may not deduplicate appends by idempotencyKey, so after an uncertain append read get_session_memory before retrying.',
-      inputSchema: s.event, execute: (input, { abortSignal }) => append(input, abortSignal),
+      inputSchema: s.event, execute: (input, { abortSignal }) => recordEvent(input, abortSignal),
     }),
     get_session_event: tool({
       description: 'Get one event by sessionId and eventId.', inputSchema: eventInput,
@@ -183,6 +194,7 @@ function buildTools(
       description: 'Create up to 100 durable memories in one batch. IDs are generated automatically; do not supply them. Use the user ID as ownerId; fixed scope.userId supplies it automatically. created and errors report per-record outcomes. memoryIds stays aligned with the input and holds null for a record the service rejected; that record also appears in errors. Without idempotencyKey each call generates new IDs, so reconcile uncertain writes before retrying. With idempotencyKey, a retry of the identical request replays the saved result with the same IDs.',
       inputSchema: z.object({ memories: z.array(s.memory).min(1).max(100), idempotencyKey: s.idempotencyKey.optional() }),
       execute: async ({ memories, idempotencyKey }, { abortSignal }) => {
+        if (redactEnabled && memories.some(isSensitive)) return sensitiveWrite;
         const placed = memories.map(memory => {
           const sessionId = memory.sessionId ?? scope.sessionId;
           if (scope.sessionId && sessionId !== scope.sessionId) fail('Cannot override session association.');
@@ -221,6 +233,11 @@ function buildTools(
         if (input.query !== undefined && (input.sortBy !== undefined || input.sortOrder !== undefined)) {
           throw new RedisAgentMemoryToolError('INVALID_INPUT', 'sortBy and sortOrder apply only to filter-only listing. Omit query to sort.');
         }
+        if (redactEnabled && input.query !== undefined) {
+          const query = safeSlice(redact(input.query), 50_000);
+          if (!query.trim()) return { items: [] };
+          input = { ...input, query };
+        }
         const filter: LongTermMemoryFilter = { ...input.filter, createdAt: input.filter?.createdAt
           ? Object.fromEntries(Object.entries(input.filter.createdAt).filter(([,v]) => v !== undefined).map(([k,v]) => [k, new Date(v!)])) : undefined };
         return scoped.searchLongTermMemory({ ...input, filter }, { signal: abortSignal });
@@ -233,6 +250,7 @@ function buildTools(
         expectedRevision: s.expectedRevision.optional(), idempotencyKey: s.idempotencyKey.optional(),
       }),
       execute: async ({ memoryId, changes, expectedRevision, idempotencyKey }, { abortSignal }) => {
+        if (redactEnabled && isSensitive(changes)) return sensitiveWrite;
         if (!Object.values(changes).some(v => v !== undefined)) fail('Supply at least one change.');
         if (hasResourceScope) await assertMemory(memoryId, abortSignal);
         if (changes.ownerId !== undefined) resolveOwner(changes.ownerId);
@@ -251,6 +269,7 @@ function buildTools(
         expectedRevision: s.expectedRevision.optional(), idempotencyKey: s.idempotencyKey.optional(),
       }),
       execute: async ({ memoryId, ...input }, { abortSignal }) => {
+        if (redactEnabled && isSensitive(input)) return sensitiveWrite;
         if (hasResourceScope) {
           try { await assertMemory(memoryId, abortSignal); }
           catch (error) { if (memoryErrorStatus(error) !== 404) throw error; }
@@ -272,6 +291,7 @@ function buildTools(
         expectedRevision: s.expectedRevision.optional(), idempotencyKey: s.idempotencyKey.optional(), ...s.placement,
       }),
       execute: async ({ memoryId, ...input }, { abortSignal }) => {
+        if (redactEnabled && isSensitive(input)) return sensitiveWrite;
         if (input.text === undefined && input.attributes === undefined) fail('Supply text or attributes.');
         if (hasResourceScope) await assertMemory(memoryId, abortSignal);
         const placed = place(input);
@@ -342,7 +362,7 @@ function buildTools(
     ownerId: scope.userId, namespaceId: scope.namespaceId, allowDeletes: deletes,
     allowRoutingWrites: options.routingPolicyWrites === true, assertMemory,
   }));
-  if (options.ingestionTools) Object.assign(tools, createIngestionTools(client, scoped));
+  if (options.ingestionTools) Object.assign(tools, createIngestionTools(client, scoped, redactEnabled));
   if (options.summaryViewTools) Object.assign(tools, createSummaryViewTools(client, scoped, { allowDeletes: deletes }));
   // Errors from the generated SDK may contain response bodies and headers. Never expose these to the model.
   for (const entry of Object.values(tools)) {
@@ -365,7 +385,7 @@ function buildTools(
       ),
     },
     createSessionEventHook: {
-      value: (hookOptions: SessionEventHookOptions) => createSessionEventHook(scope, append, hookOptions),
+      value: (hookOptions: SessionEventHookOptions) => createSessionEventHook(scope, append, hookOptions, redactEnabled),
     },
   });
   return tools as RedisAgentMemoryTools;
@@ -410,6 +430,7 @@ export function createRedisAgentMemory<DefaultModel extends ConfiguredLanguageMo
   if (options.model !== undefined) assertConfiguredLanguageModel(options.model);
   const defaultScope = copyMemoryScope(options.scope ?? {}, options);
   const toolOptions: Readonly<RedisAgentMemoryToolOptions> = Object.freeze({
+    redact: options.redact,
     allowDeletes: options.allowDeletes,
     namespaceTools: options.namespaceTools,
     routingPolicyWrites: options.routingPolicyWrites,
@@ -446,7 +467,7 @@ export function createRedisAgentMemory<DefaultModel extends ConfiguredLanguageMo
         ? defaultScope
         : copyMemoryScope(callOptions.scope);
       const { model: _model, ...requestOptions } = callOptions;
-      return createRedisAgentMemoryModel(client, selectedModel, { ...requestOptions, scope });
+      return createRedisAgentMemoryModel(client, selectedModel, { ...requestOptions, scope }, options.redact !== false);
     },
     async verify({ timeoutMs }: RedisAgentMemoryVerifyOptions = {}) {
       if (timeoutMs !== undefined && !(Number.isFinite(timeoutMs) && timeoutMs > 0)) {

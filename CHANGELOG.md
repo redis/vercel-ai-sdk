@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* Filter credentials and private regions before session recording and semantic search by default. Sensitive durable writes and document submissions return `{ saved: false, reason: 'sensitive' }`. Set `redact: false` on the factory to opt out.
+
 ## 0.5.0
 
 * **Breaking:** `create_memories` without an `idempotencyKey` now holds `null` in `memoryIds` for each record the service rejected, as the keyed form already did. Before, it listed the ID of every record, so a rejected record looked created. Iris 1.1 rejects records more often, because stores with exclusions enabled now screen direct memory writes.

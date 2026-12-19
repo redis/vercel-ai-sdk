@@ -132,6 +132,7 @@ const memory = createRedisAgentMemory({
   apiKey,
   scope,
   model,
+  redact,
   allowDeletes,
   namespaceTools,
   routingPolicyWrites,
@@ -148,6 +149,7 @@ const memory = createRedisAgentMemory({
 | `apiKey` | `AGENT_MEMORY_API_KEY`; required here or through the environment |
 | `scope` | Optional default `{ userId?, sessionId?, namespaceId? }` |
 | `model` | Optional configured AI SDK model default; never a model-name string |
+| `redact` | `true` enables [memory redaction](#memory-redaction) for models, tools, and session hooks |
 | `allowDeletes` | `false`; exposes deletion tools when true |
 | `namespaceTools` | `false`; exposes namespace administration and store-wide routing tools when true |
 | `routingPolicyWrites` | `false`; with `namespaceTools`, also exposes `put_namespace_routing`, which replaces the store-wide routing policy |
@@ -175,6 +177,18 @@ Resolve scope and overrides from authenticated application state.
 During tool execution, the AI SDK `abortSignal` is forwarded to Iris.
 Session hooks use the configured HTTP timeout.
 SDK defaults disable automatic retries, avoiding duplicate appends after uncertain outcomes.
+
+### Memory redaction
+
+By default, the SDK removes `<private>…</private>` regions and replaces recognizable credentials with `[REDACTED]` locally before sending text to Redis Agent Memory. For example, `Remember tea<private> at home</private>, token=abc` becomes `Remember tea, token=[REDACTED]`.
+
+- Automatic recording, session hooks, `start_session`, and `add_session_event` filter event text and skip empty results. If the automatic model skips the user event, it also skips recording the reply.
+- Automatic recall and `search_memories` filter queries before truncation. A blank filtered query skips semantic search. Omitting `query` still allows a filter-only listing.
+- Durable write tools reject sensitive text, topics, or attributes. One sensitive item rejects the entire `create_memories` batch. Document ingestion rejects sensitive content before encoding it. These refusals, empty session tool writes, and session writes with sensitive metadata return `{ saved: false, reason: 'sensitive' }` without sending a request.
+
+Detection is best effort. It can miss secrets in prose or across messages and can mask harmless examples. The model still receives the original input and the caller receives the original reply. A reply can repeat private information. Existing records, search filters, identifiers, and application logs are outside this filter.
+
+Set `redact: false` on `createRedisAgentMemory(...)` to allow raw text through all models, tools, and hooks created by that factory, including queries the service may embed.
 
 ### Health check
 

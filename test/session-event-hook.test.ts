@@ -447,3 +447,30 @@ describe('createSessionEventHook', () => {
     expect(http.writes[0]).toMatchObject({ role: 'USER', content: [{ text: 'Keep this question.' }] });
   });
 });
+
+it('filters multipart hook text and skips private-only replies before notifying observers', async () => {
+  const http = transport();
+  const onError = vi.fn();
+  const onEventSaved = vi.fn();
+  const scoped = tools();
+  await scoped.createSessionEventHook({ role: 'USER', actorId: scope.userId, onError, onEventSaved })(
+    userInput([{ role: 'user', content: [
+      { type: 'text', text: 'Hi <private>secret' }, { type: 'text', text: 'more</private>token=value' },
+    ] }]),
+  );
+  await scoped.createSessionEventHook({ role: 'ASSISTANT', actorId: 'agent', onError, onEventSaved })(
+    { finalStep: { text: '<private>hidden</private>' } },
+  );
+  expect(onError).not.toHaveBeenCalled();
+  expect(onEventSaved).toHaveBeenCalledTimes(1);
+  expect(http.writes.map(event => event.content)).toEqual([[{ text: 'Hi token=[REDACTED]' }]]);
+});
+
+it('recognizes credentials starting at a text part boundary', async () => {
+  const http = transport();
+  const hook = tools().createSessionEventHook({ role: 'USER', actorId: scope.userId, onError: vi.fn() });
+  await hook(userInput([{ role: 'user', content: [
+    { type: 'text', text: 'Hello' }, { type: 'text', text: 'password=hidden' },
+  ] }]));
+  expect(http.writes[0]?.content).toEqual([{ text: 'Hello' }, { text: 'password=[REDACTED]' }]);
+});

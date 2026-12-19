@@ -1089,3 +1089,45 @@ describe('Redis Agent Memory model', () => {
     }));
   });
 });
+
+describe('memory redaction', () => {
+  const scope = { userId: 'user-1', sessionId: 'session-1' };
+  const question = 'Help <private>hidden</private>token=example';
+  const reply = 'OK password=example';
+  function setup(redact?: boolean) {
+    const http = statefulTransport();
+    const model = new MockLanguageModelV4({ doGenerate: async () => ({
+      content: [{ type: 'text', text: reply }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [],
+    }) });
+    const memory = createRedisAgentMemory({ serverUrl, storeId: 'store-1', apiKey: 'key', model, scope, redact });
+    const generate = (text: string, query?: string) => memory.model({ assistantId: 'assistant', query })
+      .doGenerate(call([{ role: 'user', content: [{ type: 'text', text }] }]));
+    return { http, model, generate };
+  }
+
+  it.each([undefined, false])('keeps the original conversation visible to the model and caller (redact=%s)', async redact => {
+    const { http, model, generate } = setup(redact);
+    const result = await generate(question);
+    expect(model.doGenerateCalls[0]?.prompt.at(-1)?.content).toEqual([{ type: 'text', text: question }]);
+    expect(result.content).toEqual([{ type: 'text', text: reply }]);
+    const user = redact === false ? question : 'Help token=[REDACTED]';
+    expect(http.requests.find(r => r.body?.query)?.body?.query).toBe(user);
+    expect(http.sessions.get('session-1')?.events.map(event => event.content[0]?.text))
+      .toEqual([user, redact === false ? reply : 'OK password=[REDACTED]']);
+  });
+
+  it('skips private-only turns and never falls back from an empty explicit query', async () => {
+    const { http, generate } = setup();
+    await generate(' <private>hidden</private>');
+    expect(http.requests.every(r => r.request.method === 'GET')).toBe(true);
+    await generate('public', '<private>hidden</private>');
+    expect(http.requests.some(r => r.body?.query)).toBe(false);
+  });
+
+  it('filters before truncating a derived query and also filters explicit queries', async () => {
+    const { http, generate } = setup();
+    await generate('<private>' + 'x'.repeat(50_000) + '</private>visible');
+    await generate('public', 'Bearer example');
+    expect(http.requests.flatMap(r => r.body?.query ? [r.body.query] : [])).toEqual(['visible', 'Bearer [REDACTED]']);
+  });
+});
