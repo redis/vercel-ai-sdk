@@ -370,3 +370,16 @@ describe('Redis Agent Memory provider streaming', () => {
     expect(http.requests.filter(({ body }) => body?.role === 'ASSISTANT')).toHaveLength(1);
   });
 });
+
+it('masks credentials split across stream deltas only in the saved reply', async () => {
+  const http = setupTransport();
+  const deltas = ['pass', 'word=hidden'].map(delta => ({ type: 'text-delta' as const, id: 'answer', delta }));
+  const model = new MockLanguageModelV4({ doStream: async () => ({
+    stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+      ...deltas, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
+    ]),
+  }) });
+  const result = await requestModel(model).doStream(params);
+  expect((await readAll(result.stream)).filter(part => part.type === 'text-delta')).toEqual(deltas);
+  expect(http.requests.find(r => r.body?.role === 'ASSISTANT')?.body?.content).toEqual([{ text: 'password=[REDACTED]' }]);
+});

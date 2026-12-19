@@ -1,3 +1,4 @@
+import { isSensitive, sensitiveWrite } from './memory-text.js';
 import { tool, type ToolSet } from 'ai';
 import type { AgentMemory } from '@redis-iris/agent-memory';
 import { z } from 'zod';
@@ -27,7 +28,7 @@ function toBase64(text: string): string {
 }
 
 /** Optional document ingestion and ingestion hook tools. Access checks never trust model-supplied IDs. */
-export function createIngestionTools(client: AgentMemory, ctx: ScopedMemory): ToolSet {
+export function createIngestionTools(client: AgentMemory, ctx: ScopedMemory, redactEnabled = true): ToolSet {
   const { scope, hasResourceScope } = ctx;
   // An ingestion that produced no memories (still running, failed, or fully filtered) cannot prove scope through
   // its outputs, so a scoped toolset also trusts the ingestions it submitted itself with its own forced owner.
@@ -89,6 +90,7 @@ export function createIngestionTools(client: AgentMemory, ctx: ScopedMemory): To
       }),
       execute: async ({ content, ownerId, ...input }, { abortSignal }) => {
         if (scope.namespaceId !== undefined) fail('Document ingestion cannot be placed in the configured namespace.');
+        if (redactEnabled && isSensitive({ text: content })) return sensitiveWrite;
         const result = await client.createDocumentIngestion(
           {
             ...input, content: toBase64(content), ownerId: ctx.resolveOwner(ownerId),

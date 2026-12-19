@@ -7,6 +7,8 @@ This integration provides tools that add Redis Agent Memory to agents built with
 The tools are created by the same server-side `createRedisAgentMemory(...)` factory.
 Use the tools either to delegate memory management entirely to your AI agent, or for implementing a desired custom behavior.
 
+[Memory redaction](README.md#memory-redaction) is on by default. Check for `{ saved: false, reason: 'sensitive' }` before reading a write result. In this case the SDK made no request, even for a batch.
+
 ## Installation
 
 Follow the [steps in the README.md](README.md#installation).

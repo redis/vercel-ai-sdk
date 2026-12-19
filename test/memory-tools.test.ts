@@ -370,3 +370,46 @@ describe('owner ID format', () => {
     expect(requests[0]!.url.pathname.endsWith('/sessions/session_1')).toBe(true);
   });
 });
+
+describe('memory redaction', () => {
+  const text = 'token=example';
+  it.each([
+    ['create_memories', { memories: [{ text: 'safe' }, { text }] }],
+    ['update_memory', { memoryId: 'm', changes: { text } }],
+    ['upsert_memory', { memoryId: 'm', text: 'safe', topics: ['<private>hidden</private>'] }],
+    ['update_memory_fields', { memoryId: 'm', memoryType: 'custom', attributes: { nested: { password: 'example' } } }],
+    ['start_session', { actorId: 'u', text: '<private>hidden</private>' }],
+    ['add_session_event', { actorId: 'u', role: 'USER', content: [{ text: 'safe' }], metadata: { token: 'value' } }],
+    ['create_document_ingestion', { documentId: 'd', revision: '1', content: text, mediaType: 'text/plain',
+      extractorId: 'ex_' + 'a'.repeat(32), idempotencyKey: 'key' }],
+  ] as const)('refuses sensitive %s before any HTTP request', async (name, input) => {
+    const requests = transport();
+    const scoped = createRedisAgentMemory({ serverUrl: serverURL, storeId: 'store-1', apiKey: 'key', ingestionTools: true })
+      .tools().withContext({ userId: 'u' });
+    expect(await run(scoped, name, input)).toEqual({ saved: false, reason: 'sensitive' });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('masks session and search text and never turns a private search into a listing', async () => {
+    const event = { eventId: 'event-1', sessionId: 'session-1', actorId: 'u', role: 'USER',
+      content: [{ text: 'token=[REDACTED]' }], createdAt: timestamp, systemTimestamp: timestamp };
+    const requests = transport({ status: 201, body: { event } }, { body: { items: [] } });
+    await run(tools(), 'start_session', { actorId: 'u', text });
+    expect(requests[0]?.body.content).toEqual(event.content);
+    expect(JSON.stringify(requests[0]?.body)).not.toContain('example');
+    await run(tools(), 'search_memories', { query: text });
+    expect(requests[1]?.body.query).toBe('token=[REDACTED]');
+    expect(await run(tools(), 'search_memories', { query: '<private>hidden</private>' })).toEqual({ items: [] });
+    expect(requests).toHaveLength(2);
+  });
+
+  it('honors the factory opt-out through withContext', async () => {
+    const requests = transport(created, { body: { items: [] } });
+    const scoped = createRedisAgentMemory({ serverUrl: serverURL, storeId: 'store-1', apiKey: 'key', redact: false })
+      .tools().withContext({ userId: 'u' });
+    await run(scoped, 'create_memories', { memories: [{ text }] });
+    await run(scoped, 'search_memories', { query: text });
+    expect(requests[0]?.body.memories[0].text).toBe(text);
+    expect(requests[1]?.body.query).toBe(text);
+  });
+});
